@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Easter Island: Mystery of the Moai</title>
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #111;
+    overflow: hidden;
+  }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* SDL sets the canvas to the game's window size; this scales it down to fit
+     the browser window while keeping the aspect ratio. */
+  canvas {
+    display: block;
+    max-width: 100vw;
+    max-height: 100vh;
+    outline: none;
+  }
+  #status {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #ddd;
+    font: 16px/1.4 system-ui, sans-serif;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+  <div id="status">Loading...</div>
+
+  <script>
+    var statusEl = document.getElementById('status');
+    var canvas = document.getElementById('canvas');
+
+    var Module = {
+      canvas: canvas,
+      print: function (text) { console.log(text); },
+      printErr: function (text) { console.warn(text); },
+      setStatus: function (text) {
+        // Emscripten calls this with progress text, and with "" when finished.
+        statusEl.textContent = text;
+        statusEl.style.display = text ? 'flex' : 'none';
+      },
+      onAbort: function (what) {
+        statusEl.style.display = 'flex';
+        statusEl.textContent = 'The game crashed - see the browser console (F12).';
+      }
+    };
+
+    canvas.addEventListener('webglcontextlost', function (e) {
+      alert('WebGL context lost. Reload the page.');
+      e.preventDefault();
+    }, false);
+
+    // Stop the arrow keys and space from scrolling the page while playing.
+    window.addEventListener('keydown', function (e) {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].indexOf(e.key) !== -1) {
+        e.preventDefault();
+      }
+    }, { passive: false });
+
+    // Make sure the game gets keyboard focus when you click it.
+    window.addEventListener('click', function () { canvas.focus(); });
+  </script>
+  <script async type="text/javascript" src="index.js"></script>
+</body>
+</html>
