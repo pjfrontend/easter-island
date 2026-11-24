@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Easter Island: Mystery of the Moai</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+        background: #111;
+        color: #fff;
+        font-family: "Courier New", Courier, monospace;
+        overflow: hidden;
+        user-select: none;
+      }
+      #ui {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        background: rgba(0, 0, 0, 0.7);
+        padding: 15px;
+        border-radius: 8px;
+        border: 2px solid #555;
+        pointer-events: none;
+        width: 250px;
+      }
+      .stat-bar {
+        width: 100%;
+        background: #333;
+        height: 15px;
+        margin: 5px 0 12px 0;
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      .progress {
+        height: 100%;
+        width: 100%;
+        transition: width 0.1s;
+      }
+      #food-bar {
+        background: #ff7675;
+      }
+      #water-bar {
+        background: #74b9ff;
+      }
+      #rest-bar {
+        background: #a29bfe;
+      }
+
+      #controls-overlay {
+        position: absolute;
+        bottom: 10px;
+        left: 10px;
+        background: rgba(0, 0, 0, 0.6);
+        padding: 10px;
+        font-size: 12px;
+        border-radius: 5px;
+      }
+      #inventory-ui {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        background: rgba(0, 0, 0, 0.7);
+        padding: 15px;
+        border-radius: 8px;
+        border: 2px solid #555;
+        width: 200px;
+      }
+      #game-over-screen {
+        display: none;
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0, 0, 0, 0.85);
+        z-index: 10;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+      }
+      #restart-btn {
+        padding: 10px 20px;
+        font-size: 18px;
+        background: #e74c3c;
+        color: white;
+        border: none;
+        cursor: pointer;
+        border-radius: 5px;
+        margin-top: 20px;
+      }
+      canvas {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game-over-screen">
+      <h1 style="color: #e74c3c; font-size: 48px; margin: 0">GAME OVER</h1>
+      <p id="death-cause" style="font-size: 20px; margin: 10px 0"></p>
+      <button id="restart-btn" onclick="resetGame()">Try Again</button>
+    </div>
+
+    <div id="ui">
+      <div>🍗 Food: <span id="food-txt">100</span>%</div>
+      <div class="stat-bar"><div id="food-bar" class="progress"></div></div>
+
+      <div>💧 Water: <span id="water-txt">100</span>%</div>
+      <div class="stat-bar"><div id="water-bar" class="progress"></div></div>
+
+      <div>💤 Rest: <span id="rest-txt">100</span>%</div>
+      <div class="stat-bar"><div id="rest-bar" class="progress"></div></div>
+
+      <hr style="border-color: #555" />
+      <div style="font-size: 18px; font-weight: bold; color: #ffeaa7">
+        🗿 Moai Discovered: <br /><span id="moai-count">0</span> / 100
+      </div>
+      <div
+        id="radar-status"
+        style="font-size: 11px; margin-top: 5px; color: #aaa"
+      >
+        Radar: Searching...
+      </div>
+    </div>
+
+    <div id="inventory-ui">
+      <h3>🎒 Backpack</h3>
+      <div>Wood: <span id="inv-wood">0</span></div>
+      <div>Berries: <span id="inv-berries">0</span></div>
+      <br />
+      <button id="craft-btn" style="width: 100%; padding: 5px; cursor: pointer">
+        Craft Meal (2 Wood, 3 Berry)
+      </button>
+      <button
+        id="rest-btn"
+        style="width: 100%; padding: 5px; margin-top: 5px; cursor: pointer"
+      >
+        Rest / Wake (Toggle)
+      </button>
+    </div>
+
+    <div id="controls-overlay">
+      <strong>Controls:</strong> WASD / Arrows to Move | Walk over items to
+      harvest automatically
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+      const canvas = document.getElementById("gameCanvas");
+      const ctx = canvas.getContext("2d");
+
+      // --- SPRITE CONFIGURATION ---
+      // Set USE_SPRITES to true when you want to use real image files!
+      const USE_SPRITES = true;
+
+      const sprites = {
+        player: new Image(),
+        tree: new Image(),
+        bush: new Image(),
+        spring: new Image(),
+        moai: new Image(),
+        grass: new Image(),
+      };
+
+      const SPRITE_SIZES = {
+        tree: { w: 40, h: 40 },
+        bush: { w: 25, h: 25 },
+        spring: { w: 32, h: 32 },
+        moai: { w: 30, h: 50 }, // Matches your existing Moai sizing
+      };
+
+      // Paste your image URLs here when ready:
+      // sprites.player.src = "https://placehold.co/30x30/f5cd79/000000?text=P";
+      // sprites.tree.src = "https://placehold.co/20x20/2ecc71/ffffff?text=T";
+      // sprites.bush.src = "https://placehold.co/20x20/e74c3c/ffffff?text=B";
+      // sprites.spring.src = "https://placehold.co/24x24/3498db/ffffff?text=W";
+      // sprites.moai.src = "https://placehold.co/30x50/7f8c8d/ffffff?text=🗿";
+
+      sprites.player.src = "./output/explorer.png";
+      sprites.tree.src = "./output/tree.png";
+      sprites.bush.src = "./output/blueberries.png";
+      sprites.spring.src = "./output/pond.png";
+      sprites.moai.src = "./output/moai.png";
+      sprites.grass.src = "./output/grass.png";
+
+      function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      }
+      window.addEventListener("resize", resizeCanvas);
+      resizeCanvas();
+
+      // --- GAME STATE ---
+      let player, harvestedRegistry, gameOver;
+      const CHUNK_SIZE = 320;
+      const WORLD_SEED = 12345;
+      const RADAR_RANGE = 600;
+
+      function resetGame() {
+        player = {
+          x: 0,
+          y: 0,
+          speed: 4,
+          size: 15,
+          stats: { food: 100, water: 100, rest: 100 },
+          inventory: { wood: 0, berries: 0 },
+          discoveredMoai: new Set(),
+          isResting: false,
+          facingLeft: false,
+        };
+        harvestedRegistry = new Set();
+        gameOver = false;
+        const screenTitle = document.querySelector("#game-over-screen h1");
+        if (screenTitle) {
+          screenTitle.textContent = "GAME OVER";
+          screenTitle.style.color = "#e74c3c";
+        }
+        const restartBtn = document.getElementById("restart-btn");
+        if (restartBtn) {
+          restartBtn.textContent = "Try Again";
+          restartBtn.style.background = "#e74c3c";
+        }
+
+        document.getElementById("game-over-screen").style.display = "none";
+        document.getElementById("rest-btn").textContent =
+          "Rest / Wake (Toggle)";
+        document.getElementById("rest-btn").style.background = "";
+        updateUI();
+        lastTime = performance.now();
+      }
+
+      // Deterministic 2D Hash
+      function hash2D(x, y, seed = WORLD_SEED) {
+        let h = seed ^ (x * 12345) ^ (y * 67890);
+        h = Math.sin(h) * 43758.5453123;
+        return h - Math.floor(h);
+      }
+
+      // --- PROCEDURAL GENERATION (SPAWN TWEAKING HERE) ---
+      function getChunkData(chunkX, chunkY) {
+        const objects = [];
+
+        // 1. Tweak how many objects spawn per chunk max
+        const density = Math.floor(hash2D(chunkX, chunkY, 1) * 2);
+
+        for (let i = 0; i < density; i++) {
+          const objX =
+            chunkX * CHUNK_SIZE + hash2D(chunkX, chunkY, i * 10) * CHUNK_SIZE;
+          const objY =
+            chunkY * CHUNK_SIZE + hash2D(chunkX, chunkY, i * 20) * CHUNK_SIZE;
+
+          // 2. Tweak item spawning distributions here
+          const typeRoll = hash2D(chunkX, chunkY, i * 30);
+          let type = "tree";
+          let color = "#2ecc71";
+
+          if (typeRoll < 0.3) {
+            type = "bush";
+            color = "#e74c3c";
+          } else if (typeRoll < 0.4) {
+            type = "spring";
+            color = "#3498db";
+          }
+
+          objects.push({
+            id: `obj_${chunkX}_${chunkY}_${i}`,
+            x: objX,
+            y: objY,
+            type,
+            color,
+          });
+        }
+
+        // Moai Distribution
+        if (
+          (Math.abs(chunkX) * 7 + Math.abs(chunkY) * 13) % 97 === 0 &&
+          Math.abs(chunkX) < 50 &&
+          Math.abs(chunkY) < 50
+        ) {
+          const moaiId = Math.floor(hash2D(chunkX, chunkY, 999) * 100);
+          objects.push({
+            id: `moai_${moaiId}`,
+            x: chunkX * CHUNK_SIZE + CHUNK_SIZE / 2,
+            y: chunkY * CHUNK_SIZE + CHUNK_SIZE / 2,
+            type: "moai",
+            color: "#7f8c8d",
+            moaiIndex: moaiId,
+          });
+        }
+
+        return objects;
+      }
+
+      // --- INPUTS ---
+      const keys = {};
+      window.addEventListener(
+        "keydown",
+        (e) => (keys[e.key.toLowerCase()] = true),
+      );
+      window.addEventListener(
+        "keyup",
+        (e) => (keys[e.key.toLowerCase()] = false),
+      );
+
+      // Crafting
+      document.getElementById("craft-btn").addEventListener("click", () => {
+        if (gameOver) return;
+        if (player.inventory.wood >= 2 && player.inventory.berries >= 3) {
+          player.inventory.wood -= 2;
+          player.inventory.berries -= 3;
+          player.stats.food = Math.min(100, player.stats.food + 35);
+          player.stats.water = Math.min(100, player.stats.water + 15);
+          updateUI();
+        }
+      });
+
+      // Resting Toggle
+      const restBtn = document.getElementById("rest-btn");
+      restBtn.addEventListener("click", () => {
+        if (gameOver) return;
+        player.isResting = !player.isResting;
+        restBtn.textContent = player.isResting ? "Wake Up" : "Rest";
+        restBtn.style.background = player.isResting ? "#ff7675" : "";
+      });
+
+      // --- COLLISION & HARVEST ---
+      function checkCollisionsAndHarvest(visibleObjects) {
+        for (let obj of visibleObjects) {
+          const dist = Math.hypot(player.x - obj.x, player.y - obj.y);
+
+          if (obj.type === "moai") {
+            if (dist < 45 && !player.discoveredMoai.has(obj.moaiIndex)) {
+              player.discoveredMoai.add(obj.moaiIndex);
+              updateUI();
+
+              // Trigger the victory screen!
+              if (player.discoveredMoai.size === 100) {
+                triggerGameOver(
+                  "You successfully uncovered all 100 Moai and solved the mystery!",
+                  true,
+                );
+              }
+            }
+          } else {
+            if (!harvestedRegistry.has(obj.id) && dist < player.size + 10) {
+              harvestedRegistry.add(obj.id);
+              if (obj.type === "tree") player.inventory.wood += 1;
+              if (obj.type === "bush") player.inventory.berries += 2;
+              if (obj.type === "spring")
+                player.stats.water = Math.min(100, player.stats.water + 30);
+              updateUI();
+            }
+          }
+        }
+      }
+
+      function updateStats(dt) {
+        if (player.isResting) {
+          player.stats.food = Math.max(0, player.stats.food - dt * 1.5);
+          player.stats.water = Math.max(0, player.stats.water - dt * 2.5);
+          player.stats.rest = Math.min(100, player.stats.rest + dt * 8);
+        } else {
+          player.stats.food = Math.max(0, player.stats.food - dt * 0.9);
+          player.stats.water = Math.max(0, player.stats.water - dt * 1.6);
+          player.stats.rest = Math.max(0, player.stats.rest - dt * 0.8);
+        }
+
+        // Check for Game Over conditions
+        if (player.stats.food <= 0) triggerGameOver("You starved to death.");
+        else if (player.stats.water <= 0)
+          triggerGameOver("You died of dehydration.");
+        else if (player.stats.rest <= 0)
+          triggerGameOver("You collapsed from exhaustion.");
+
+        updateUI();
+      }
+
+      function triggerGameOver(reason, isWin = false) {
+        gameOver = true;
+
+        const screenTitle = document.querySelector("#game-over-screen h1");
+        const restartBtn = document.getElementById("restart-btn");
+
+        if (isWin) {
+          screenTitle.textContent = "VICTORY!";
+          screenTitle.style.color = "#2ecc71"; // Nice success green
+          restartBtn.textContent = "Play Again";
+          restartBtn.style.background = "#2ecc71";
+        } else {
+          screenTitle.textContent = "GAME OVER";
+          screenTitle.style.color = "#e74c3c"; // Death red
+          restartBtn.textContent = "Try Again";
+          restartBtn.style.background = "#e74c3c";
+        }
+
+        document.getElementById("death-cause").textContent = reason;
+        document.getElementById("game-over-screen").style.display = "flex";
+      }
+
+      function updateUI() {
+        document.getElementById("food-txt").textContent = Math.floor(
+          player.stats.food,
+        );
+        document.getElementById("food-bar").style.width =
+          player.stats.food + "%";
+
+        document.getElementById("water-txt").textContent = Math.floor(
+          player.stats.water,
+        );
+        document.getElementById("water-bar").style.width =
+          player.stats.water + "%";
+
+        document.getElementById("rest-txt").textContent = Math.floor(
+          player.stats.rest,
+        );
+        document.getElementById("rest-bar").style.width =
+          player.stats.rest + "%";
+
+        document.getElementById("moai-count").textContent =
+          player.discoveredMoai.size;
+        document.getElementById("inv-wood").textContent = player.inventory.wood;
+        document.getElementById("inv-berries").textContent =
+          player.inventory.berries;
+      }
+
+      // --- ENGINE LOOP ---
+      let lastTime = performance.now();
+
+      function loop(currentTime) {
+        if (gameOver) {
+          requestAnimationFrame(loop);
+          return;
+        }
+
+        const dt = (currentTime - lastTime) / 1000;
+        lastTime = currentTime;
+
+        if (!player.isResting) {
+          if (keys["w"] || keys["arrowup"]) player.y -= player.speed;
+          if (keys["s"] || keys["arrowdown"]) player.y += player.speed;
+          if (keys["a"] || keys["arrowleft"]) {
+            player.x -= player.speed;
+            player.facingLeft = true; // Face Left
+          }
+          if (keys["d"] || keys["arrowright"]) {
+            player.x += player.speed;
+            player.facingLeft = false; // Face Right (assuming original sprite looks right)
+          }
+        }
+
+        updateStats(dt);
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const camX = canvas.width / 2 - player.x;
+        const camY = canvas.height / 2 - player.y;
+
+        // --- NEW GRASS BACKGROUND ENGINE ---
+        if (
+          USE_SPRITES &&
+          sprites.grass.complete &&
+          sprites.grass.naturalWidth > 0
+        ) {
+          const pattern = ctx.createPattern(sprites.grass, "repeat");
+          ctx.fillStyle = pattern;
+
+          ctx.save();
+          // Translate the canvas context so the pattern scrolls with the camera
+          ctx.translate(camX, camY);
+          // Fill an area large enough to cover the screen movement
+          ctx.fillRect(-camX, -camY, canvas.width, canvas.height);
+          ctx.restore();
+        } else {
+          // Fallback if sprite hasn't loaded yet
+          ctx.fillStyle = "#1e3799";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        const startChunkX = Math.floor(-camX / CHUNK_SIZE);
+        const endChunkX = Math.ceil((canvas.width - camX) / CHUNK_SIZE);
+        const startChunkY = Math.floor(-camY / CHUNK_SIZE);
+        const endChunkY = Math.ceil((canvas.height - camY) / CHUNK_SIZE);
+
+        let activeObjects = [];
+        let closestUndiscoveredMoai = null;
+        let minMoaiDist = Infinity;
+
+        for (let cx = startChunkX - 2; cx <= endChunkX + 2; cx++) {
+          for (let cy = startChunkY - 2; cy <= endChunkY + 2; cy++) {
+            const objects = getChunkData(cx, cy);
+            activeObjects.push(...objects);
+
+            for (let obj of objects) {
+              if (
+                obj.type === "moai" &&
+                !player.discoveredMoai.has(obj.moaiIndex)
+              ) {
+                const d = Math.hypot(player.x - obj.x, player.y - obj.y);
+                if (d < minMoaiDist) {
+                  minMoaiDist = d;
+                  closestUndiscoveredMoai = obj;
+                }
+              }
+
+              if (harvestedRegistry.has(obj.id)) continue;
+
+              const screenX = obj.x + camX;
+              const screenY = obj.y + camY;
+
+              if (
+                screenX < -50 ||
+                screenX > canvas.width + 50 ||
+                screenY < -50 ||
+                screenY > canvas.height + 50
+              )
+                continue;
+
+              // --- SPRITE DRAWING ENGINE ---
+              if (USE_SPRITES) {
+                const size = SPRITE_SIZES[obj.type] || { w: 20, h: 20 }; // default fallback
+
+                ctx.drawImage(
+                  sprites[obj.type],
+                  screenX - size.w / 2,
+                  screenY - size.h / 2,
+                  size.w,
+                  size.h,
+                );
+              } else {
+                // Fallback to shapes if USE_SPRITES is false
+                ctx.fillStyle = obj.color;
+                ctx.beginPath();
+                if (obj.type === "moai") {
+                  ctx.fillRect(screenX - 15, screenY - 25, 30, 50);
+                  ctx.fillStyle = "#fff";
+                  ctx.font = "10px Arial";
+                  ctx.fillText(
+                    `🗿 #${obj.moaiIndex}`,
+                    screenX - 18,
+                    screenY - 30,
+                  );
+                } else if (obj.type === "spring") {
+                  ctx.arc(screenX, screenY, 12, 0, Math.PI * 2);
+                  ctx.fill();
+                } else {
+                  ctx.arc(screenX, screenY, 10, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+              }
+            }
+          }
+        }
+
+        checkCollisionsAndHarvest(activeObjects);
+
+        // Draw Player
+        // --- BOUNCING & MIRRORED PLAYER (FOOT ORIGIN) ---
+        if (USE_SPRITES) {
+          ctx.save();
+
+          // 1. Establish the base position at the player's FEET
+          const footX = canvas.width / 2;
+          const footY = canvas.height / 2 + player.size;
+          ctx.translate(footX, footY);
+
+          // 2. Handle Direction Flipping
+          if (!player.facingLeft) {
+            ctx.scale(-1, 1);
+          }
+
+          // 3. Calculate Bobbing/Squishing Matrix
+          let walkBobY = 0;
+          let scaleY = 1;
+
+          // Only bounce if keys are being pressed and player is awake
+          const isMoving =
+            !player.isResting &&
+            (keys["w"] ||
+              keys["s"] ||
+              keys["a"] ||
+              keys["d"] ||
+              keys["arrowup"] ||
+              keys["arrowdown"] ||
+              keys["arrowleft"] ||
+              keys["arrowright"]);
+
+          if (isMoving) {
+            // Tweak 0.02 for speed and 4 for height intensity
+            walkBobY = Math.abs(Math.sin(performance.now() * 0.02)) * -4;
+
+            // Slight squish effect to sell the organic bounce weight
+            scaleY = 1 + walkBobY * 0.005;
+          }
+
+          // 4. Draw relative to the newly defined baseline anchor
+          const width = player.size * 2;
+          const height = player.size * 2;
+
+          ctx.drawImage(
+            sprites.player,
+            -width / 2, // centered horizontally
+            -height + walkBobY, // offset upward by full height so feet rest on baseline
+            width,
+            height * scaleY, // squish scaling applied
+          );
+
+          ctx.restore();
+        } else {
+          // Fallback to shapes if USE_SPRITES is false
+          ctx.fillStyle = player.isResting ? "#ffeaa7" : "#f5cd79";
+          ctx.beginPath();
+          ctx.arc(
+            canvas.width / 2,
+            canvas.height / 2,
+            player.size,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
+        }
+
+        // Radar Arrow UI
+        const radarStatusText = document.getElementById("radar-status");
+        if (closestUndiscoveredMoai && minMoaiDist <= RADAR_RANGE) {
+          radarStatusText.textContent = `Radar: Signal Detected! (${Math.floor(minMoaiDist / 50)}m)`;
+          radarStatusText.style.color = "#55efc4";
+
+          const angle = Math.atan2(
+            closestUndiscoveredMoai.y - player.y,
+            closestUndiscoveredMoai.x - player.x,
+          );
+          const arrowX = canvas.width / 2 + Math.cos(angle) * 45;
+          const arrowY = canvas.height / 2 + Math.sin(angle) * 45;
+
+          ctx.save();
+          ctx.translate(arrowX, arrowY);
+          ctx.rotate(angle);
+          ctx.fillStyle = "#55efc4";
+          ctx.beginPath();
+          ctx.moveTo(10, 0);
+          ctx.lineTo(-5, -6);
+          ctx.lineTo(-2, 0);
+          ctx.lineTo(-5, 6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        } else {
+          radarStatusText.textContent = "Radar: Searching...";
+          radarStatusText.style.color = "#aaa";
+        }
+
+        requestAnimationFrame(loop);
+      }
+
+      // Start Game Initializer
+      resetGame();
+      requestAnimationFrame(loop);
+    </script>
+  </body>
+</html>
