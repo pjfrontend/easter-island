@@ -1,4 +1,5 @@
 # Easter Island: Mystery of the Moai
+https://pjfrontend.github.io/easter-island/
 
 A procedural survival and exploration game originally prototyped in HTML5/JavaScript and ported to **C++17** with **SDL 3** for native desktop builds and **Emscripten (WebAssembly)** for browser play.
 
