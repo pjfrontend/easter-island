@@ -382,9 +382,6 @@ void Game::frame() {
     int startChunkY = static_cast<int>(std::floor(-camY / CHUNK_SIZE));
     int endChunkY   = static_cast<int>(std::ceil((winH - camY) / CHUNK_SIZE));
 
-    const WorldObject* closestMoai = nullptr;
-    float minMoaiDist = 1e30f;
-
     for (int cx = startChunkX - 2; cx <= endChunkX + 2; ++cx) {
         for (int cy = startChunkY - 2; cy <= endChunkY + 2; ++cy) {
             std::vector<WorldObject> objects = getChunkData(cx, cy);
@@ -395,12 +392,6 @@ void Game::frame() {
                 float dist = std::hypot(dx, dy);
 
                 if (obj.type == "moai") {
-                    if (player.discoveredMoai.find(obj.moaiIndex) == player.discoveredMoai.end()) {
-                        if (dist < minMoaiDist) {
-                            minMoaiDist = dist;
-                            closestMoai = &obj;
-                        }
-                    }
                     if (!gameOver && dist < 45.0f &&
                         player.discoveredMoai.find(obj.moaiIndex) == player.discoveredMoai.end()) {
                         player.discoveredMoai.insert(obj.moaiIndex);
@@ -483,17 +474,46 @@ void Game::frame() {
         fillCircle(renderer, winW * 0.5f, winH * 0.5f + walkBobY, player.size);
     }
 
-    // Radar arrow & status
-    bool signalDetected = (!gameOver && closestMoai && minMoaiDist <= RADAR_RANGE);
-    std::string radarText = "Radar: Searching...";
+    // Find nearest undiscovered Moai across valid Moai chunks (-49..49)
+    bool hasTargetMoai = false;
+    float targetMoaiX = 0.0f;
+    float targetMoaiY = 0.0f;
+    float minMoaiDist = 1e30f;
+
+    for (int cx = -49; cx < 50; ++cx) {
+        for (int cy = -49; cy < 50; ++cy) {
+            if (((std::abs(cx) * 7 + std::abs(cy) * 13) % 97) != 0) {
+                continue;
+            }
+            int moaiId = static_cast<int>(std::floor(hash2D(cx, cy, 999) * 100.0));
+            if (player.discoveredMoai.find(moaiId) != player.discoveredMoai.end()) {
+                continue;
+            }
+            float mx = static_cast<float>(cx * CHUNK_SIZE + CHUNK_SIZE / 2.0);
+            float my = static_cast<float>(cy * CHUNK_SIZE + CHUNK_SIZE / 2.0);
+            float dist = std::hypot(player.x - mx, player.y - my);
+            if (dist < minMoaiDist) {
+                minMoaiDist = dist;
+                targetMoaiX = mx;
+                targetMoaiY = my;
+                hasTargetMoai = true;
+            }
+        }
+    }
+
+    // Radar arrow & status (always visible when an undiscovered Moai exists)
+    std::string radarText = "Radar: All Moai Found";
     SDL_Color radarColor{170, 170, 170, 255};
 
-    if (signalDetected) {
+    if (!gameOver && hasTargetMoai) {
         int meters = static_cast<int>(std::floor(minMoaiDist / 50.0f));
-        radarText = "Radar: Signal Detected! (" + std::to_string(meters) + "m)";
-        radarColor = {85, 239, 196, 255};
+        bool inRange = (minMoaiDist <= RADAR_RANGE);
+        radarText = inRange
+            ? ("Radar: Signal Detected! (" + std::to_string(meters) + "m)")
+            : ("Radar: Tracking Moai (" + std::to_string(meters) + "m)");
+        radarColor = inRange ? SDL_Color{85, 239, 196, 255} : SDL_Color{255, 234, 167, 255};
 
-        float angle = std::atan2(closestMoai->y - player.y, closestMoai->x - player.x);
+        float angle = std::atan2(targetMoaiY - player.y, targetMoaiX - player.x);
         float arrowX = winW * 0.5f + std::cos(angle) * 45.0f;
         float arrowY = winH * 0.5f + std::sin(angle) * 45.0f;
 
@@ -506,7 +526,7 @@ void Game::frame() {
             arrowX + std::cos(angle - 2.4f) * 8.0f,
             arrowY + std::sin(angle - 2.4f) * 8.0f
         };
-        SDL_SetRenderDrawColor(renderer, 85, 239, 196, 255);
+        SDL_SetRenderDrawColor(renderer, radarColor.r, radarColor.g, radarColor.b, 255);
         SDL_RenderLine(renderer, tip.x, tip.y, leftWing.x, leftWing.y);
         SDL_RenderLine(renderer, tip.x, tip.y, rightWing.x, rightWing.y);
         SDL_RenderLine(renderer, leftWing.x, leftWing.y, rightWing.x, rightWing.y);
